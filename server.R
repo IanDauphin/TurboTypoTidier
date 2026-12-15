@@ -57,49 +57,41 @@ dt_opts <- list(
 )
 
 
-by_position_lv <- function(stimuli, 
-                           responses, 
-                           distance_method = "lv",  
-                           designated_stopword = "skip"){
-  
-  
-  # Check if the lengths of stimuli and responses are compatible for a one-to-one comparison
-  if(length(stimuli) != length(responses)){
-    abort(
-      "stimulus and response lengths",
-      message = paste("The length of stimuli is not equal to length of responses?\n",
-                      "Stimuli:", 
-                      paste(stimuli, collapse = ", "), 
-                      "\n",
-                      "Responses:", 
-                      paste(responses, collapse = ", "))
+by_position_lv <- function(stimuli,
+                           responses,
+                           distance_method = "lv",
+                           designated_stopword = "skip") {
+
+  if (length(stimuli) != length(responses)) {
+    stop(
+      paste("The length of stimuli is not equal to length of responses.\n",
+            "Stimuli:", paste(stimuli, collapse = ", "), "\n",
+            "Responses:", paste(responses, collapse = ", "))
     )
-  } else {
-    distances <- rep(NA, length(stimuli))
-    for(i in 1:length(stimuli)){
-      if(responses[i] == toupper(designated_stopword) | responses[i] == tolower(designated_stopword)){
-        distances[i] <- NA
-      } else {
-        # calculated_distance <- stringdist(stimuli[i], responses[i], method = distance_method)
-        # distances[i] <- if (calculated_distance <= autocorrect_tolerance) calculated_distance else NA
-        distances[i] <- stringdist(stimuli[i], responses[i], method = distance_method)
-      }
-    }
-    
-    return(distances)
   }
+
+  distances <- rep(NA_real_, length(stimuli))
+
+  for (i in seq_along(stimuli)) {
+    if (is.na(responses[i]) || is.na(stimuli[i]) ||
+        tolower(responses[i]) == tolower(designated_stopword)) {
+      distances[i] <- NA
+    } else {
+      distances[i] <- stringdist(stimuli[i], responses[i], method = distance_method)
+    }
+  }
+
+  distances
 }
 
-
-closest_words_lv <- function(stimuli, 
-                             responses, 
-                             distance_method = "lv", 
-                             autocorrect_tolerance, 
-                             designated_stopword = "skip", 
-                             stopword_replacement, 
+closest_words_lv <- function(stimuli,
+                             responses,
+                             distance_method = "lv",
+                             autocorrect_tolerance,
+                             designated_stopword = "skip",
+                             stopword_replacement,
                              keep_uncorrected = TRUE) {
   
-  # Check if the lengths of stimuli and responses are compatible for a one-to-one comparison
   if (length(stimuli) != length(responses)) {
     stop(
       paste("The length of stimuli does not equal the length of responses.\n",
@@ -108,65 +100,53 @@ closest_words_lv <- function(stimuli,
     )
   }
   
-  # Initialize a vector for closest words based on the length of responses
-  # Start closest_words with the original responses
-  distances <- rep(Inf, length(responses))
-  closest_words <- rep(NA, length(responses))
+  distances <- rep(NA_real_, length(responses))
+  closest_words <- rep(NA_character_, length(responses))
   multiple_matches <- rep(NA, length(responses))
   
-  for (i in 1:length(responses)) {
-    # When the response is a stopword
-    if (responses[i] == toupper(designated_stopword) | responses[i] == tolower(designated_stopword)){
-      distances[i] <- NA
+  for (i in seq_along(responses)) {
+    
+    # Blank / missing response: nothing to correct
+    if (is.na(responses[i])) {
+      next
+    }
+    
+    # Stopword response
+    if (tolower(responses[i]) == tolower(designated_stopword)) {
       if (stopword_replacement == "replace") {
         closest_words[i] <- designated_stopword
       }
-      else if (stopword_replacement == "remove") {
-        closest_words[i] <- NA
-      }
+      next
     }
-    # When the response is NOT a stopword
-    else {
-      # Initialize vectors for distances and closest words for each response
-      # Note that this is in the loop of responses
-      distances_for_each_response <- rep(Inf, length(stimuli))
-      
-      for (k in 1:length(stimuli)) {
-        distances_for_each_response[k] <- stringdist(
-          stimuli[k], 
-          responses[i], 
-          method = distance_method
-          )
-      }
-      
-      # When multiple matches of the closest words (with minimum distance) are detected
-      # && When that distance value is less than tolerance
-      if(sum(distances_for_each_response == min(distances_for_each_response)) > 1 &&
-         min(distances_for_each_response) <= autocorrect_tolerance){
-        distances[i] <- NA
-        multiple_matches[i] <- TRUE
-        closest_words[i] <- if (keep_uncorrected) responses[i] else NA
-      }
-      
-      # When no stimuli are close enough
-      else if (all(distances_for_each_response > autocorrect_tolerance)) {
-        distances[i] <- NA
-        multiple_matches[i] <- FALSE
-        closest_words[i] <- if (keep_uncorrected) responses[i] else NA
-      }
-      
-      
-      # Else
-      # The closest word and its distance are saved
-      else {
-        distances[i] <- min(distances_for_each_response)
-        closest_words[i] <- stimuli[which.min(distances_for_each_response)]
-        multiple_matches[i] <- FALSE
-      }
+    
+    # Distance from this response to every stimulus (NA stimuli give NA)
+    d <- vapply(
+      stimuli,
+      function(s) stringdist(s, responses[i], method = distance_method),
+      numeric(1)
+    )
+    
+    # No usable stimuli, or none close enough
+    if (all(is.na(d)) || all(d > autocorrect_tolerance, na.rm = TRUE)) {
+      multiple_matches[i] <- FALSE
+      closest_words[i] <- if (keep_uncorrected) responses[i] else NA_character_
+      next
+    }
+    
+    min_d <- min(d, na.rm = TRUE)
+    
+    if (sum(d == min_d, na.rm = TRUE) > 1) {
+      # Tie for the closest stimulus
+      multiple_matches[i] <- TRUE
+      closest_words[i] <- if (keep_uncorrected) responses[i] else NA_character_
+    } else {
+      distances[i] <- min_d
+      closest_words[i] <- stimuli[which.min(d)]
+      multiple_matches[i] <- FALSE
     }
   }
-  # Return a list with matched closest words and their distances
-  return(c(closest_words, distances, multiple_matches))
+  
+  c(closest_words, distances, multiple_matches)
 }
 
 
